@@ -15,5 +15,7 @@ wheels/
 # Other files
 other/
 
-# Temporary ignore assets folder
-assets/
+# AXIOM
+.agents/
+opencode.json
+.env.axiom
