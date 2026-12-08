@@ -1,0 +1,74 @@
+"""Done state: plan, manager review, research notes, export, and refinement."""
+
+from __future__ import annotations
+
+import streamlit as st
+
+from travelplanner import runner, session, ui
+
+
+def _refine(record: session.PlanRecord, feedback: str) -> None:
+    feedback = feedback.strip()
+    if not feedback:
+        st.warning("Describe what should change before revising the plan.")
+        return
+
+    with st.status("Revising your plan…", expanded=True) as status:
+        try:
+            revised = runner.run_refinement(
+                record.plan,
+                record.brief,
+                feedback,
+                record.effort,
+                st.session_state[session.SESSION_ID],
+            )
+            session.update_plan_text(record.id, revised)
+            status.update(label="Revision ready", state="complete")
+        except Exception as exc:  # noqa: BLE001 - keep the old plan on failure
+            status.update(label="Revision failed", state="error")
+            st.error(f"Could not revise the plan: {exc}")
+            return
+    st.rerun()
+
+
+def render() -> None:
+    record = session.get_active_plan()
+    if record is None:
+        st.warning("No plan is selected.")
+        return
+
+    ui.render_plan_header(record)
+    st.markdown(record.plan)
+
+    st.download_button(
+        "Download plan",
+        data=ui.plan_download_markdown(record),
+        file_name=f"travel-plan-{record.id[:8]}.md",
+        mime="text/markdown",
+        icon=":material/download:",
+        width="stretch",
+    )
+
+    with st.form("refine_plan", clear_on_submit=True):
+        feedback = st.text_area(
+            "What should change?",
+            placeholder="Example: Make day 3 quieter and swap the hotel.",
+            height=100,
+        )
+        submitted = st.form_submit_button(
+            "Revise plan",
+            type="primary",
+            icon=":material/edit:",
+            width="stretch",
+        )
+    if submitted:
+        _refine(record, feedback)
+
+    with st.expander("Manager review", icon=":material/fact_check:"):
+        st.markdown(ui.critique_markdown(record.critique))
+
+    ui.render_research_notes(record)
+
+    if st.button("Plan another trip", icon=":material/add:", type="secondary"):
+        session.start_new_trip()
+        st.rerun()
