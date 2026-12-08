@@ -11,9 +11,17 @@ wheels/
 
 # Credentials
 .env
+.streamlit/secrets.toml
+
+# Logs
+logs/
 
 # Other files
 other/
+
+# Agent scratch
+.superpowers/
+docs/superpowers/
 
 # AXIOM
 .agents/

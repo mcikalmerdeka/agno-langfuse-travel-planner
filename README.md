@@ -1,224 +1,210 @@
----
-title: Multi Agent Travel Planner
-emoji: ✈️
-colorFrom: blue
-colorTo: red
-sdk: gradio
-python_version: 3.11
-sdk_version: 6.5.1
-app_file: main.py
-pinned: false
-license: mit
-short_description: AI travel planner with multi-agent parallel research
-tags:
-  - agno
-  - langfuse
-  - travel-planning
-  - multi-agent
----
+# Travel Planner with Agno Workflows and Langfuse Observability
 
-# Multi-Agent Travel Planner with Agno Workflows and Langfuse Observability
-
-![Project Header](assets/Project%20Header.png)
-
-A production-ready travel planning system built with Agno's workflow orchestration and comprehensive Langfuse observability. Features parallel agent execution, manager approval loops, and full trace monitoring.
-
-**🚀 Try it live:** [HuggingFace Space Demo](https://huggingface.co/spaces/mcikalmerdeka/multi-agent-travel-planner)
+A single-page Streamlit travel planner powered by a multi-agent Agno workflow. Three
+researchers gather current destination, stay, and activity information in parallel; a
+planner writes a practical itinerary; a manager reviews it; and the approved plan comes
+back with a review summary and optional refinement.
 
 ## Features
 
-- **🎨 Modern Web Interface**: Beautiful Gradio UI for easy interaction
-- **Parallel Research**: 3 specialized agents (destination, hotel, activities) run simultaneously for efficiency
-- **Manager Approval Loop**: Team lead creates plans, manager reviews with max 1 revision cycle
-- **Full Observability**: Complete Langfuse tracing with OpenLIT instrumentation
-- **Structured Outputs**: Pydantic schemas ensure consistent, validated responses
-- **Professional Architecture**: Modular design with reusable components
+- **Single-page Streamlit flow** — describe a trip, watch a live progress timeline, then
+  read, download, or refine the plan.
+- **Parallel research team** — destination, accommodation, and activity agents run at
+  the same time with Agno `TavilyTools`.
+- **Manager review loop** — the critic returns structured feedback; the planner gets at
+  most one revision before the latest draft is finalized.
+- **GPT-6 Luna** — one model, four reasoning-effort levels, no temperature.
+- **Langfuse observability** — a root run span plus Agno agent, tool, and model spans
+  through OpenInference/OpenTelemetry.
+- **Session-only history** — the last 10 plans stay available until the tab closes.
+- **Markdown export** — download the plan with its brief, effort, review status, and
+  trace ID.
+- **Graceful degradation** — missing Langfuse credentials disable tracing without
+  breaking planning; missing OpenAI/Tavily credentials block the run with a clear message.
 
-## Project Structure
+## Model
 
-```
-agno-langfuse-travel-planner/
-├── main.py                    # Entry point - run this
-├── src/                       # Source code
-│   ├── agents/                # Agent definitions
-│   │   ├── __init__.py
-│   │   ├── research_agents.py       # Destination, hotel, activities researchers
-│   │   ├── planner_agent.py         # Itinerary planner (team lead)
-│   │   └── critique_agent.py        # Travel plan reviewer (manager)
-│   ├── core/                  # Configuration & utilities
-│   │   ├── __init__.py
-│   │   ├── config.py          # Langfuse & OpenLIT initialization
-│   │   ├── schemas.py         # Pydantic models
-│   │   └── utils.py           # Agent observation wrapper
-│   ├── frontend/              # Gradio web interface
-│   │   ├── __init__.py        # Module exports
-│   │   └── app.py             # Gradio interface with dark theme
-│   ├── tools/                 # Agent tools
-│   │   ├── __init__.py
-│   │   └── web_search.py      # Tavily web search with tracing
-│   └── workflows/             # Workflow components
-│       ├── __init__.py
-│       ├── steps.py           # Step definitions
-│       ├── critique_logic.py  # Critique & revision logic
-│       └── travel_workflow.py # Main workflow assembly
-├── pyproject.toml             # Package configuration
-├── requirements.txt
-└── README.md
-```
+| Model      | Provider | Model ID     | Effort levels           | Default |
+| ---------- | -------- | ------------ | ----------------------- | ------- |
+| GPT-6 Luna | OpenAI   | `gpt-6-luna` | None, Low, Medium, High | Low     |
 
-## Module Breakdown
+The app uses the OpenAI **Responses API**, sends `reasoning_effort` and
+`max_output_tokens`, and never sends `temperature` or `max_tokens`. The Responses API is
+required because chat completions rejects tool calls with a non-none reasoning effort for
+`gpt-6-luna`. Higher effort is slower and costs more.
 
-### `core/`
-
-- **config.py**: Initializes Langfuse client and OpenLIT instrumentation
-- **schemas.py**: Pydantic models for structured agent outputs (DestinationInfo, AccommodationOptions, etc.)
-- **utils.py**: Helper functions like `make_agent_observable()` for Langfuse tracing
-
-### `agents/`
-
-- **research_agents.py**: Three parallel research agents (destination, hotel, activities)
-- **planner_agent.py**: Team lead agent that synthesizes research into travel plans
-- **critique_agent.py**: Manager agent that reviews and approves plans
-
-### `tools/`
-
-- **web_search.py**: Tavily web search tool with Langfuse observation
-
-### `workflows/`
-
-- **steps.py**: Individual workflow step definitions
-- **critique_logic.py**: Custom critique function and loop end condition
-- **travel_workflow.py**: Complete workflow assembly with parallel and loop components
-
-## Workflow Architecture
+## Workflow
 
 ```mermaid
 graph TD
-    Start([Travel Query]) --> Research[Research Team Phase<br/>Parallel Execution]
-
-    Research --> DR[Destination Researcher<br/><i>Uses: Tavily Search</i>]
-    Research --> HF[Hotel Finder<br/><i>Uses: Tavily Search</i>]
-    Research --> AR[Activities Researcher<br/><i>Uses: Tavily Search</i>]
-
-    DR --> Sync[Sync Results]
-    HF --> Sync
-    AR --> Sync
-
-    Sync --> TL[Team Lead<br/>Itinerary Planner<br/>Creates/Revises Plan]
-
-    TL --> MR[Manager<br/>Critique Agent<br/>Reviews Plan]
-
-    MR --> Decision{Approved?}
-
-    Decision -->|No<br/>Max 1 Revision| TL
-    Decision -->|Yes| Final[Final Report<br/>Present to User]
-
-    Final --> End([Approved Travel Plan])
-
-    style Research fill:#e1f5ff
-    style DR fill:#fff4e1
-    style HF fill:#fff4e1
-    style AR fill:#fff4e1
-    style TL fill:#e8f5e9
-    style MR fill:#fce4ec
-    style Final fill:#f3e5f5
+    Start([Trip brief]) --> Seed[Seed per-run state]
+    Seed --> Research[Parallel research team]
+    Research --> Destination[Destination researcher]
+    Research --> Stays[Stay finder]
+    Research --> Activities[Activities researcher]
+    Destination --> Sync[Synthesize research]
+    Stays --> Sync
+    Activities --> Sync
+    Sync --> Draft[Draft itinerary]
+    Draft --> Review[Manager review]
+    Review --> Decision{Approved?}
+    Decision -->|No, up to 2 drafts| Draft
+    Decision -->|Yes| Final[Finalize latest draft]
+    Final --> End([Plan, review, trace])
 ```
 
-## Quick Start
+Each research result is written to the workflow run's session state, so the planner gets
+all three outputs even though `Parallel` only forwards the last one. The review loop
+uses the structured `CritiqueResult` and stops when `is_approved` is true or after two
+drafts. Finalization is a function step, not another LLM call, so the approved text is
+preserved.
 
-We start working by clone the repository and install the dependencies.
+## Project Structure
 
-```bash
-git clone https://github.com/cikalmerdeka/agno-langfuse-travel-planner.git
-cd agno-langfuse-travel-planner
+```text
+streamlit_app.py                 # composition root
+travelplanner/
+  config.py                      # paths, constants, env/secrets lookup
+  logging_config.py              # console + best-effort file logging
+  models.py                      # GPT-6 Luna and effort validation
+  schemas.py                     # research, critique, and final-plan models
+  prompts.py                     # agent instructions and prompt builders
+  agents.py                      # research, planner, critic, refiner factories
+  workflow.py                    # Parallel + Loop workflow and per-run state
+  runner.py                      # streaming events, progress, refinement
+  tracing.py                     # Langfuse + OpenInference initialization
+  runtime.py                     # Streamlit-cached resources
+  session.py                     # plan records and session history
+  ui.py                          # badges, progress, formatting, export
+  views/
+    sidebar.py                   # effort, history, About
+    brief.py                     # trip brief and inline run
+    plan.py                      # plan, review, refine, download
+tests/                           # offline unit and AppTest smoke tests
+.streamlit/config.toml           # native Teal & Parchment theme
 ```
 
-1. **Install dependencies**:
+## Setup
 
-In this project, we use modern Python package manager, uv, to manage the dependencies. To use the pyproject.toml file, you can use the following command:
+### 1. Requirements
 
-```bash
-uv sync
+- Python **3.14.3** (the project uses the interpreter already available at
+  `C:\Python314` on this machine).
+- [uv](https://docs.astral.sh/uv/).
+
+### 2. Install
+
+```powershell
+uv sync --python C:\Python314\python.exe
 ```
 
-This will install all the dependencies listed in the pyproject.toml file. You can also use the following command to install the dependencies:
+On macOS/Linux, `uv sync` is enough. Do not install another Python version and do not
+install Rust; the current lockfile resolves prebuilt wheels for Python 3.14.
 
-```bash
-uv add -r requirements.txt
-```
+### 3. Configure credentials
 
-2. **Set up environment variables** (`.env`):
+Copy `.env.example` to `.env` and fill in the values:
 
 ```env
-OPENAI_API_KEY=your_openai_key
-TAVILY_API_KEY=your_tavily_key
-LANGFUSE_SECRET_KEY=your_langfuse_secret
-LANGFUSE_PUBLIC_KEY=your_langfuse_public
-LANGFUSE_HOST=https://cloud.langfuse.com
+OPENAI_API_KEY=sk-proj-...
+TAVILY_API_KEY=tvly-...
+LANGFUSE_PUBLIC_KEY=pk-lf-...
+LANGFUSE_SECRET_KEY=sk-lf-...
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
 ```
 
-You can get the keys from the following links:
+- **OpenAI** — required for GPT-6 Luna.
+- **Tavily** — required for the research agents.
+- **Langfuse** — optional. If the public/secret keys are missing or invalid, the app
+  runs with tracing disabled.
 
-- OpenAI: https://platform.openai.com/
-- Tavily: https://tavily.com/
-- Langfuse: https://langfuse.com/
+### 4. Run
 
-3. **Run the application**:
-
-```bash
-python main.py
+```powershell
+uv run streamlit run streamlit_app.py
 ```
 
-This launches a modern Gradio web interface at `http://localhost:7860`
+Open `http://localhost:8501`.
 
-## How It Works
+## Using the app
 
-1. **Parallel Research**: Three agents simultaneously gather destination info, hotel options, and activities
-2. **Plan Creation**: Team lead synthesizes research into comprehensive travel plan
-3. **Manager Review**: Critique agent evaluates completeness, coherence, and practicality
-4. **Revision (if needed)**: Team lead refines plan based on feedback (max 1 revision)
-5. **Final Delivery**: Manager-approved plan presented to user
+1. Describe the trip in the brief card, or pick one of the example prompts.
+2. Choose the reasoning effort in the sidebar.
+3. Click **Build my plan** and watch the research, drafting, and review steps update.
+4. Review the plan, the manager's feedback, and the research notes.
+5. Download the plan as Markdown or ask for a revision in the **What should change?**
+   form.
+6. Use **Recent plans** in the sidebar to reopen a plan from this browser session.
+
+A refinement replaces the plan text and marks it **Refined — not re-reviewed** because
+the critic did not see the edited version; the stale approval, critique, and trace ID are
+cleared. Plans are session-only. Closing the tab clears them; there is no database or
+login.
 
 ## Observability
 
-All agent interactions, tool calls, and workflow steps are traced in Langfuse:
+When Langfuse is configured, the runner opens a root `Travel planning` observation and
+propagates the trace name, browser session ID, user label, effort tag, and workflow
+metadata. Agno agent and model calls are instrumented with OpenInference. The trace ID is
+shown above the plan and included in the Markdown export.
 
-- Agent-level tracing with custom names
-- Tool call monitoring (Tavily searches)
-- Session state tracking for revisions
-- Complete input/output logging
-- Performance metrics and cost tracking
+To disable tracing for offline demos or tests:
 
-I have ran the script myself and you may check the example trace in the Langfuse for the Workflow approach and Async Team approach below:
+```powershell
+$env:TRAVELPLANNER_DISABLE_TRACING="1"
+uv run streamlit run streamlit_app.py
+```
 
-- Workflow approach: [Link](https://cloud.langfuse.com/project/cmjh2ili300m9ad07yz62xdp9/traces/0a10c0aa12ff977829621d704b0f03a7?timestamp=2025-12-27T16:51:17.130Z)
-- Async Team approach: [Link](https://cloud.langfuse.com/project/cmjh2ili300m9ad07yz62xdp9/traces/ee4292bdd73c25e8ce2931808c6c64df?timestamp=2026-01-04T19:09:14.581Z)
+## Testing and linting
+
+```powershell
+uv run pytest -q
+uv run ruff check .
+```
+
+The test suite covers model/effort validation, prompt contents, workflow state and
+approval parsing, retry-safe draft counting, empty-draft rejection, partial research,
+session history, tracing fallbacks, user-safe provider errors, UI formatting, a real
+Agno `Workflow` integration test with fake agents, and Streamlit `AppTest` checks for
+missing keys, failed-run retry, the idle view, the plan view, and refine failure.
+
+## Troubleshooting
+
+### `uv add -r requirements.txt` fails with “can't find Rust compiler”
+
+The old `uv.lock` was generated under Python 3.12 and pinned `tiktoken 0.7.0`, which has
+no Python 3.14 wheel. uv fell back to a source build and needed Rust. This repository now
+uses a fresh lockfile:
+
+```powershell
+Remove-Item .\uv.lock -Force
+uv sync --python C:\Python314\python.exe
+```
+
+`uv sync` is the primary workflow; `requirements.txt` is kept aligned for deployment
+compatibility.
+
+### “OPENAI_API_KEY is not configured” or “TAVILY_API_KEY is not configured”
+
+Add the missing value to `.env` (or Streamlit secrets in a deployed app) and restart the
+app. The planner blocks before making a provider call.
+
+### “Langfuse tracing is off”
+
+The app works without tracing. Add `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, or
+unset `TRAVELPLANNER_DISABLE_TRACING`.
+
+### The plan is taking a while
+
+A full run makes three research calls plus drafting and review. Higher effort is slower.
+The progress timeline shows the active step; if a research call fails, the planner
+continues with partial research and shows a warning.
 
 ## Tech Stack
 
-- **Gradio**: Modern web interface framework
-- **Agno**: Agent framework with workflow orchestration
-- **Langfuse**: Observability and tracing
-- **OpenLIT**: LLM instrumentation
-- **OpenAI**: GPT-4.1-nano (You can change the model to your own liking, make sure to consider the latency, cost, and accuracy)
-- **Tavily**: Web search API
-- **Pydantic**: Data validation and structured outputs
-
-## 🎨 Web Interface
-
-The application includes a Gradio web interface with:
-
-- **Dark Theme UI**: Clean dark background with white text for better readability
-- **Example Queries**: 5 pre-built travel planning examples
-- **Copy to Clipboard**: One-click copy of generated travel plans
-- **Formatted Output**: Markdown rendering with proper structure
-- **Status Updates**: Real-time workflow status messages
-- **Responsive Design**: Works on desktop and mobile devices
-
-### Interface Features:
-
-- Input form with multi-line text support
-- Clickable example queries for quick testing
-- Status indicator showing workflow progress
-- Copy button to export travel plans as markdown
-- Collapsible workflow information section
+- **Streamlit** — single-page UI and native theming.
+- **Agno** — agents, `Parallel`, `Loop`, and workflow orchestration.
+- **OpenAI GPT-6 Luna** — planning, research, review, and refinement.
+- **Tavily** — live web research.
+- **Langfuse + OpenInference** — tracing and evaluation visibility.
+- **Pydantic** — structured research and critique outputs.
