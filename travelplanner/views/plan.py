@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import logging
+
 import streamlit as st
 
-from travelplanner import runner, session, ui
+from travelplanner import export, runner, session, ui
+
+logger = logging.getLogger(__name__)
 
 
 def _refine(record: session.PlanRecord, feedback: str) -> None:
@@ -31,6 +35,39 @@ def _refine(record: session.PlanRecord, feedback: str) -> None:
     st.rerun()
 
 
+def _render_downloads(record: session.PlanRecord) -> None:
+    """Offer the same export sheet as Markdown and PDF."""
+    plan_markdown = ui.plan_download_markdown(record)
+    pdf_error = ""
+    try:
+        plan_pdf: bytes | None = export.markdown_to_pdf(plan_markdown)
+    except Exception as exc:  # noqa: BLE001 - the plan must stay usable without PDF
+        logger.exception("Could not render the plan PDF")
+        plan_pdf = None
+        pdf_error = str(exc)
+
+    with st.container(horizontal=True, horizontal_alignment="distribute"):
+        st.download_button(
+            "Download Markdown",
+            data=plan_markdown,
+            file_name=f"travel-plan-{record.id[:8]}.md",
+            mime="text/markdown",
+            icon=":material/description:",
+            width="stretch",
+        )
+        st.download_button(
+            "Download PDF",
+            data=plan_pdf if plan_pdf is not None else b"",
+            file_name=f"travel-plan-{record.id[:8]}.pdf",
+            mime="application/pdf",
+            icon=":material/picture_as_pdf:",
+            width="stretch",
+            disabled=plan_pdf is None,
+        )
+    if pdf_error:
+        st.error(f"Could not build the PDF: {pdf_error}")
+
+
 def render() -> None:
     record = session.get_active_plan()
     if record is None:
@@ -39,15 +76,7 @@ def render() -> None:
 
     ui.render_plan_header(record)
     st.markdown(record.plan)
-
-    st.download_button(
-        "Download plan",
-        data=ui.plan_download_markdown(record),
-        file_name=f"travel-plan-{record.id[:8]}.md",
-        mime="text/markdown",
-        icon=":material/download:",
-        width="stretch",
-    )
+    _render_downloads(record)
 
     with st.form("refine_plan", clear_on_submit=True):
         feedback = st.text_area(

@@ -7,3 +7,5 @@ python-dotenv>=1.2.4
 openinference-instrumentation-agno>=1.2.6
 opentelemetry-sdk>=1.46.1
 opentelemetry-exporter-otlp-proto-http>=1.46.1
+fpdf2>=2.9.0
+markdown-it-py>=4.3.0

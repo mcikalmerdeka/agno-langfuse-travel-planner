@@ -18,6 +18,7 @@ logs/
 
 # Other files
 other/
+results/
 
 # Agent scratch
 .superpowers/

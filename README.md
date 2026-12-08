@@ -17,8 +17,9 @@ back with a review summary and optional refinement.
 - **Langfuse observability** — a root run span plus Agno agent, tool, and model spans
   through OpenInference/OpenTelemetry.
 - **Session-only history** — the last 10 plans stay available until the tab closes.
-- **Markdown export** — download the plan with its brief, effort, review status, and
-  trace ID.
+- **Markdown and PDF export** — download the plan with its brief, effort, review
+  status, and trace ID as a `.md` file or a formatted A4 PDF. PDF rendering uses
+  bundled DejaVu fonts, so no system packages are required.
 - **Graceful degradation** — missing Langfuse credentials disable tracing without
   breaking planning; missing OpenAI/Tavily credentials block the run with a clear message.
 
@@ -75,7 +76,8 @@ travelplanner/
   tracing.py                     # Langfuse + OpenInference initialization
   runtime.py                     # Streamlit-cached resources
   session.py                     # plan records and session history
-  ui.py                          # badges, progress, formatting, export
+  ui.py                          # badges, progress, and formatting helpers
+  export.py                      # Markdown to PDF rendering (fpdf2)
   views/
     sidebar.py                   # effort, history, About
     brief.py                     # trip brief and inline run
@@ -132,8 +134,8 @@ Open `http://localhost:8501`.
 2. Choose the reasoning effort in the sidebar.
 3. Click **Build my plan** and watch the research, drafting, and review steps update.
 4. Review the plan, the manager's feedback, and the research notes.
-5. Download the plan as Markdown or ask for a revision in the **What should change?**
-   form.
+5. Download the plan as Markdown or PDF, or ask for a revision in the
+   **What should change?** form.
 6. Use **Recent plans** in the sidebar to reopen a plan from this browser session.
 
 A refinement replaces the plan text and marks it **Refined — not re-reviewed** because
@@ -164,9 +166,11 @@ uv run ruff check .
 
 The test suite covers model/effort validation, prompt contents, workflow state and
 approval parsing, retry-safe draft counting, empty-draft rejection, partial research,
-session history, tracing fallbacks, user-safe provider errors, UI formatting, a real
-Agno `Workflow` integration test with fake agents, and Streamlit `AppTest` checks for
-missing keys, failed-run retry, the idle view, the plan view, and refine failure.
+session history, tracing fallbacks, user-safe provider errors, UI formatting, PDF export
+headings, bullet and table layout, Unicode text, page numbering, and long-URL wrapping, a
+real Agno `Workflow` integration test with fake agents, and Streamlit `AppTest` checks for
+missing keys, failed-run retry, the idle view, the plan view (including both download
+buttons), and refine failure.
 
 ## Troubleshooting
 
@@ -206,5 +210,6 @@ continues with partial research and shows a warning.
 - **Agno** — agents, `Parallel`, `Loop`, and workflow orchestration.
 - **OpenAI GPT-6 Luna** — planning, research, review, and refinement.
 - **Tavily** — live web research.
+- **fpdf2 + markdown-it-py** — Markdown to PDF export with bundled DejaVu fonts.
 - **Langfuse + OpenInference** — tracing and evaluation visibility.
 - **Pydantic** — structured research and critique outputs.

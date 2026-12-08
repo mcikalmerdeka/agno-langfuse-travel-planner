@@ -80,8 +80,44 @@ def test_plan_page_renders():
     at.run()
     assert not at.exception
     assert any("Kyoto Plan" in md.value for md in at.markdown)
-    assert any("Download plan" in button.label for button in at.download_button)
+    assert any("Download Markdown" in button.label for button in at.download_button)
+    assert any("Download PDF" in button.label for button in at.download_button)
     assert any("Revise plan" in button.label for button in at.button)
+
+
+def test_pdf_failure_keeps_markdown_download(monkeypatch):
+    from travelplanner import export
+    from travelplanner.session import ACTIVE_PLAN_ID, PLANS, PlanRecord
+
+    record = PlanRecord(
+        id="plan-pdf-fail",
+        brief="A quiet spring trip to Kyoto",
+        plan="# Kyoto Plan\n\nDay 1: temples",
+        effort="Low",
+        approved=True,
+        iterations=1,
+        critique={"is_approved": True, "overall_assessment": "Solid"},
+        research={"destination": "Temples"},
+        research_errors=[],
+        created_at="2026-12-08T00:00:00Z",
+        trace_id="trace-1",
+    )
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("Fonts are missing.")
+
+    monkeypatch.setattr(export, "markdown_to_pdf", fail)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=20)
+    at.session_state[ACTIVE_PLAN_ID] = record.id
+    at.session_state[PLANS] = [record]
+    at.run()
+
+    assert any("Could not build the PDF" in error.value for error in at.error)
+    assert any(button.label == "Download Markdown" for button in at.download_button)
+    pdf_button = next(
+        button for button in at.download_button if button.label == "Download PDF"
+    )
+    assert pdf_button.disabled
 
 
 def test_refine_failure_keeps_plan(monkeypatch):
