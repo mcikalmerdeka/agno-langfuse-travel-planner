@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
@@ -120,6 +121,149 @@ def test_pdf_failure_keeps_markdown_download(monkeypatch):
         button for button in at.download_button if button.label == "Download PDF"
     )
     assert pdf_button.disabled
+
+
+def test_plan_page_offers_workbook_build():
+    from travelplanner.session import ACTIVE_PLAN_ID, PLANS, PlanRecord
+
+    record = PlanRecord(
+        id="plan-workbook-offer",
+        brief="A quiet spring trip to Kyoto",
+        plan="# Kyoto Plan\n\nDay 1: temples",
+        effort="Low",
+        approved=True,
+        iterations=1,
+        critique={"is_approved": True, "overall_assessment": "Solid"},
+        research={},
+        research_errors=[],
+        created_at="2026-12-08T00:00:00Z",
+        trace_id=None,
+    )
+    at = AppTest.from_file(str(APP_PATH), default_timeout=20)
+    at.session_state[ACTIVE_PLAN_ID] = record.id
+    at.session_state[PLANS] = [record]
+    at.run()
+    assert not at.exception
+    assert any("Build Excel workbook" in button.label for button in at.button)
+
+
+def test_plan_page_shows_excel_download_when_cached():
+    from travelplanner.session import ACTIVE_PLAN_ID, PLANS, WORKBOOKS, PlanRecord
+
+    record = PlanRecord(
+        id="plan-workbook-cached",
+        brief="A quiet spring trip to Kyoto",
+        plan="# Kyoto Plan\n\nDay 1: temples",
+        effort="Low",
+        approved=True,
+        iterations=1,
+        critique={"is_approved": True, "overall_assessment": "Solid"},
+        research={},
+        research_errors=[],
+        created_at="2026-12-08T00:00:00Z",
+        trace_id=None,
+    )
+    fingerprint = hashlib.sha256(record.plan.encode("utf-8")).hexdigest()
+    at = AppTest.from_file(str(APP_PATH), default_timeout=20)
+    at.session_state[ACTIVE_PLAN_ID] = record.id
+    at.session_state[PLANS] = [record]
+    at.session_state[WORKBOOKS] = {record.id: (fingerprint, b"fake-xlsx")}
+    at.run()
+    assert not at.exception
+    assert any("Download Excel" in button.label for button in at.download_button)
+    assert any("Rebuild workbook" in button.label for button in at.button)
+
+
+def test_rebuild_workbook_clears_cached_download():
+    from travelplanner.session import ACTIVE_PLAN_ID, PLANS, WORKBOOKS, PlanRecord
+
+    record = PlanRecord(
+        id="plan-workbook-rebuild",
+        brief="A quiet spring trip to Kyoto",
+        plan="# Kyoto Plan\n\nDay 1: temples",
+        effort="Low",
+        approved=True,
+        iterations=1,
+        critique={"is_approved": True, "overall_assessment": "Solid"},
+        research={},
+        research_errors=[],
+        created_at="2026-12-08T00:00:00Z",
+        trace_id=None,
+    )
+    fingerprint = hashlib.sha256(record.plan.encode("utf-8")).hexdigest()
+    at = AppTest.from_file(str(APP_PATH), default_timeout=20)
+    at.session_state[ACTIVE_PLAN_ID] = record.id
+    at.session_state[PLANS] = [record]
+    at.session_state[WORKBOOKS] = {record.id: (fingerprint, b"fake-xlsx")}
+    at.run()
+    next(button for button in at.button if button.label == "Rebuild workbook").click().run()
+    assert not at.exception
+    assert any("Build Excel workbook" in button.label for button in at.button)
+    assert not any("Download Excel" in button.label for button in at.download_button)
+
+
+def test_workbook_build_success_reveals_download(monkeypatch):
+    from travelplanner import runner
+    from travelplanner.schemas import WorkbookOverview, WorkbookPlan
+    from travelplanner.session import ACTIVE_PLAN_ID, PLANS, PlanRecord
+
+    record = PlanRecord(
+        id="plan-workbook-success",
+        brief="A quiet spring trip to Kyoto",
+        plan="# Kyoto Plan\n\nDay 1: temples",
+        effort="Low",
+        approved=True,
+        iterations=1,
+        critique={"is_approved": True, "overall_assessment": "Solid"},
+        research={},
+        research_errors=[],
+        created_at="2026-12-08T00:00:00Z",
+        trace_id=None,
+    )
+
+    def fake_build(plan, brief, effort, session_id):
+        return WorkbookPlan(overview=WorkbookOverview(destination="Kyoto"))
+
+    monkeypatch.setattr(runner, "run_workbook_build", fake_build)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=20)
+    at.session_state[ACTIVE_PLAN_ID] = record.id
+    at.session_state[PLANS] = [record]
+    at.run()
+    next(button for button in at.button if button.label == "Build Excel workbook").click().run()
+    assert not at.exception
+    assert any("Download Excel" in button.label for button in at.download_button)
+
+
+def test_workbook_build_failure_keeps_plan_exports(monkeypatch):
+    from travelplanner import runner
+    from travelplanner.session import ACTIVE_PLAN_ID, PLANS, PlanRecord
+
+    record = PlanRecord(
+        id="plan-workbook-failure",
+        brief="A quiet spring trip to Kyoto",
+        plan="# Kyoto Plan\n\nDay 1: temples",
+        effort="Low",
+        approved=True,
+        iterations=1,
+        critique={"is_approved": True, "overall_assessment": "Solid"},
+        research={},
+        research_errors=[],
+        created_at="2026-12-08T00:00:00Z",
+        trace_id=None,
+    )
+
+    def fail(*args, **kwargs):
+        raise runner.WorkbookBuildError("The plan did not contain enough detail to build a workbook.")
+
+    monkeypatch.setattr(runner, "run_workbook_build", fail)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=20)
+    at.session_state[ACTIVE_PLAN_ID] = record.id
+    at.session_state[PLANS] = [record]
+    at.run()
+    next(button for button in at.button if button.label == "Build Excel workbook").click().run()
+    assert any("Could not build the Excel workbook" in error.value for error in at.error)
+    assert any(button.label == "Download Markdown" for button in at.download_button)
+    assert any(button.label == "Download PDF" for button in at.download_button)
 
 
 def test_refine_failure_keeps_plan(monkeypatch):

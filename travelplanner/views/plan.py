@@ -6,7 +6,7 @@ import logging
 
 import streamlit as st
 
-from travelplanner import export, runner, session, ui
+from travelplanner import excel_export, export, runner, session, ui
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +74,61 @@ def _render_downloads(record: session.PlanRecord) -> None:
         st.error(f"Could not build the PDF: {pdf_error}")
 
 
+def _build_workbook(record: session.PlanRecord) -> None:
+    with st.status("Building your Excel workbook…", expanded=True) as status:
+        try:
+            data = runner.run_workbook_build(
+                record.plan,
+                record.brief,
+                record.effort,
+                st.session_state[session.SESSION_ID],
+            )
+            sources = excel_export.extract_source_urls(record.plan)
+            payload = excel_export.workbook_to_xlsx(data, sources)
+            session.store_workbook(record, payload)
+            status.update(label="Excel workbook ready", state="complete")
+        except runner.WorkbookBuildError as exc:
+            status.update(label="Workbook build failed", state="error")
+            st.error(f"Could not build the Excel workbook: {exc}")
+            return
+        except Exception:  # noqa: BLE001 - the plan must stay usable without Excel
+            logger.exception("Could not build the Excel workbook")
+            status.update(label="Workbook build failed", state="error")
+            st.error("Could not build the Excel workbook. Check the logs and try again.")
+            return
+    st.rerun()
+
+
+def _render_workbook(record: session.PlanRecord) -> None:
+    st.subheader("Excel planning workbook")
+    st.caption(
+        "An editable master copy for the itinerary, budget, bookings, and checklist. "
+        "Building it uses one extra model call."
+    )
+    workbook = session.get_workbook(record)
+    if workbook is None:
+        if st.button(
+            "Build Excel workbook",
+            icon=":material/table_view:",
+            width="stretch",
+        ):
+            _build_workbook(record)
+        return
+
+    with st.container(horizontal=True, horizontal_alignment="distribute"):
+        st.download_button(
+            "Download Excel",
+            data=workbook,
+            file_name=f"travel-plan-{record.id[:8]}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            icon=":material/table_view:",
+            width="stretch",
+        )
+        if st.button("Rebuild workbook", icon=":material/refresh:", width="stretch"):
+            session.clear_workbook(record.id)
+            st.rerun()
+
+
 def render() -> None:
     record = session.get_active_plan()
     if record is None:
@@ -83,6 +138,7 @@ def render() -> None:
     ui.render_plan_header(record)
     st.markdown(record.plan)
     _render_downloads(record)
+    _render_workbook(record)
 
     with st.form("refine_plan", clear_on_submit=True):
         feedback = st.text_area(

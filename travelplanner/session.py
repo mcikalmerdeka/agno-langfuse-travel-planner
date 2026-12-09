@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import MutableMapping
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +17,7 @@ EFFORT = "effort"
 BRIEF_INPUT = "brief_input"
 ACTIVE_PLAN_ID = "active_plan_id"
 PLANS = "plans"
+WORKBOOKS = "workbooks"
 RUN_STATUS = "run_status"
 RUN_ERROR = "run_error"
 RECENT_CHOICE = "recent_choice"
@@ -56,6 +58,7 @@ def init_session_state(state: State | None = None) -> None:
     state.setdefault(BRIEF_INPUT, "")
     state.setdefault(ACTIVE_PLAN_ID, None)
     state.setdefault(PLANS, [])
+    state.setdefault(WORKBOOKS, {})
     state.setdefault(RUN_STATUS, "idle")
     state.setdefault(RUN_ERROR, "")
     state.setdefault(RECENT_CHOICE, None)
@@ -111,19 +114,46 @@ def clear_history(state: State | None = None) -> None:
     state = _state(state)
     state[PLANS] = []
     state[ACTIVE_PLAN_ID] = None
+    state[WORKBOOKS] = {}
     state[RUN_STATUS] = "idle"
     state[RUN_ERROR] = ""
 
 
+def _plan_fingerprint(plan: str) -> str:
+    return hashlib.sha256(plan.encode("utf-8")).hexdigest()
+
+
+def get_workbook(record: PlanRecord, state: State | None = None) -> bytes | None:
+    """Return the cached workbook only when it matches the current plan text."""
+    entry = (_state(state).get(WORKBOOKS) or {}).get(record.id)
+    if not entry:
+        return None
+    fingerprint, data = entry
+    return data if fingerprint == _plan_fingerprint(record.plan) else None
+
+
+def store_workbook(record: PlanRecord, data: bytes, state: State | None = None) -> None:
+    """Cache workbook bytes against the plan version they were built from."""
+    fingerprint = _plan_fingerprint(record.plan)
+    _state(state).setdefault(WORKBOOKS, {})[record.id] = (fingerprint, data)
+
+
+def clear_workbook(plan_id: str, state: State | None = None) -> None:
+    """Drop a cached workbook so the next request rebuilds it."""
+    (_state(state).get(WORKBOOKS) or {}).pop(plan_id, None)
+
+
 def update_plan_text(plan_id: str, plan: str, state: State | None = None) -> None:
     """Replace the plan text and mark it as refined but not re-reviewed."""
-    for record in _state(state).get(PLANS) or []:
+    state = _state(state)
+    for record in state.get(PLANS) or []:
         if record.id == plan_id:
             record.plan = plan
             record.approved = False
             record.refined = True
             record.critique = None
             record.trace_id = None
+            (state.get(WORKBOOKS) or {}).pop(plan_id, None)
             return
 
 

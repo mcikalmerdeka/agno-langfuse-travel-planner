@@ -20,6 +20,9 @@ back with a review summary and optional refinement.
 - **Markdown and PDF export** — download the plan with its brief, effort, review
   status, and trace ID as a `.md` file or a formatted A4 PDF. PDF rendering uses
   bundled DejaVu fonts, so no system packages are required.
+- **Excel planning workbook** — build an editable `.xlsx` on demand with itinerary,
+  budget, bookings, stay comparison, transport, checklist, and sources. Building it
+  uses one extra model call and follows the plan text, so a refinement invalidates it.
 - **Graceful degradation** — missing Langfuse credentials disable tracing without
   breaking planning; missing OpenAI/Tavily credentials block the run with a clear message.
 
@@ -78,6 +81,10 @@ travelplanner/
   session.py                     # plan records and session history
   ui.py                          # badges, progress, and formatting helpers
   export.py                      # Markdown to PDF rendering (fpdf2)
+  excel_export.py                # workbook orchestration and source URL extraction
+  excel_sheets.py                # start, overview, itinerary, and budget sheets
+  excel_tracking.py              # bookings, stays, transport, checklist, and sources
+  excel_theme.py                 # shared workbook styling and cell helpers
   views/
     sidebar.py                   # effort, history, About
     brief.py                     # trip brief and inline run
@@ -134,9 +141,11 @@ Open `http://localhost:8501`.
 2. Choose the reasoning effort in the sidebar.
 3. Click **Build my plan** and watch the research, drafting, and review steps update.
 4. Review the plan, the manager's feedback, and the research notes.
-5. Download the plan as Markdown or PDF, or ask for a revision in the
-   **What should change?** form.
-6. Use **Recent plans** in the sidebar to reopen a plan from this browser session.
+5. Download the plan as Markdown or PDF. Click **Build Excel workbook** for an
+   editable planning workbook; building it uses one extra model call. A refinement
+   invalidates the workbook, so build it again if you need the updated version.
+6. Ask for a revision in the **What should change?** form.
+7. Use **Recent plans** in the sidebar to reopen a plan from this browser session.
 
 A refinement replaces the plan text and marks it **Refined — not re-reviewed** because
 the critic did not see the edited version; the stale approval, critique, and trace ID are
@@ -168,9 +177,11 @@ The test suite covers model/effort validation, prompt contents, workflow state a
 approval parsing, retry-safe draft counting, empty-draft rejection, partial research,
 session history, tracing fallbacks, user-safe provider errors, UI formatting, PDF export
 headings, bullet and table layout, Unicode text, page numbering, long-URL wrapping,
-per-plan PDF caching, log-noise filtering, a real Agno `Workflow` integration test with
-fake agents, and Streamlit `AppTest` checks for missing keys, failed-run retry, the idle
-view, the plan view (including both download buttons), and refine failure.
+per-plan PDF caching, Excel workbook sheets, budget formulas, status validation, empty
+fallbacks, workbook caching and invalidation, log-noise filtering, a real Agno
+`Workflow` integration test with fake agents, and Streamlit `AppTest` checks for missing
+keys, failed-run retry, the idle view, the plan view (including Markdown, PDF, and Excel
+actions), workbook build failure, and refine failure.
 
 ## Troubleshooting
 
@@ -219,5 +230,6 @@ continues with partial research and shows a warning.
 - **OpenAI GPT-6 Luna** — planning, research, review, and refinement.
 - **Tavily** — live web research.
 - **fpdf2 + markdown-it-py** — Markdown to PDF export with bundled DejaVu fonts.
+- **openpyxl** — on-demand Excel planning workbook rendering.
 - **Langfuse + OpenInference** — tracing and evaluation visibility.
 - **Pydantic** — structured research and critique outputs.

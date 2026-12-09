@@ -77,6 +77,32 @@ REFINER_INSTRUCTIONS = dedent(
     """
 )
 
+WORKBOOK_STRUCTURER_INSTRUCTIONS = dedent(
+    """\
+    You convert an approved travel plan into structured data for an Excel workbook.
+    Extract only what the plan and brief contain. Do not invent hotels, addresses,
+    prices, opening hours, booking references, or dates. Use an empty string or
+    "Not specified" when the plan does not provide a value.
+
+    Rules:
+    - Split each day into a small number of time-block rows (morning, lunch,
+      afternoon, evening) when the plan describes them.
+    - Keep activity, notes, and route text concise; do not copy whole paragraphs.
+    - Use the plan's currency symbols and amounts. For budget ranges, set
+      estimated_low and estimated_high; for a fixed price, set both to the same value.
+    - Do not include subtotal, grand total, or summary rows in the budget list; list
+      individual cost lines only. The workbook calculates its own totals.
+    - Set payment_status to Not paid, Partially paid, Paid, To verify, Not applicable,
+      or Not booked.
+    - Set booking_needed to Yes, No, or Maybe based on whether the plan says to book
+      or verify. Set status to Planned, To verify, Booked, Done, or Skipped.
+    - Include only real booking items the plan mentions; leave confirmation numbers blank.
+    - Add 8-15 practical checklist items, mixing trip-specific tasks with essential
+      documents, money, packing, and safety checks.
+    - Return only the structured workbook result.
+    """
+)
+
 
 def _research_prompt(brief: str, focus: str) -> str:
     return (
@@ -185,4 +211,14 @@ def refine_prompt(brief: str, plan: str, feedback: str) -> str:
         f"Traveler feedback:\n{feedback}\n\n"
         "Return the full revised plan as Markdown. Change only what the feedback "
         "requests and keep the existing structure and citations."
+    )
+
+
+def workbook_prompt(brief: str, plan: str) -> str:
+    return (
+        f"Trip brief:\n{brief}\n\n"
+        f"Approved travel plan:\n{plan}\n\n"
+        "Extract the structured workbook data from the content above. "
+        "Do not invent details; use Not specified or an empty value when missing. "
+        "Return only the structured result."
     )

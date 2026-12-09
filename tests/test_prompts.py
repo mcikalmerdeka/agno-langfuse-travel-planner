@@ -1,10 +1,12 @@
 from travelplanner.prompts import (
+    WORKBOOK_STRUCTURER_INSTRUCTIONS,
     activities_prompt,
     critique_prompt,
     destination_prompt,
     planner_prompt,
     refine_prompt,
     stays_prompt,
+    workbook_prompt,
 )
 
 
@@ -50,3 +52,18 @@ def test_refine_prompt_includes_plan_and_feedback():
     assert "# Plan" in text
     assert "Make day 1 quieter" in text
     assert "full revised plan" in text.lower()
+
+
+def test_workbook_prompt_includes_plan_and_extraction_constraints():
+    text = workbook_prompt("Kyoto in spring", "# Plan\nDay 1: temples")
+    assert "Kyoto in spring" in text
+    assert "Day 1: temples" in text
+    assert "do not invent" in text.lower()
+    assert "not specified" in text.lower()
+
+
+def test_workbook_instructions_exclude_summary_rows_and_list_payment_statuses():
+    instructions = WORKBOOK_STRUCTURER_INSTRUCTIONS.lower()
+    assert "subtotal" in instructions
+    assert "grand total" in instructions
+    assert "not booked" in instructions

@@ -5,13 +5,17 @@ from travelplanner.session import (
     EXAMPLE_CHOICE,
     PLANS,
     RECENT_CHOICE,
+    WORKBOOKS,
     PlanRecord,
     add_plan,
     clear_history,
+    clear_workbook,
     get_active_plan,
+    get_workbook,
     init_session_state,
     set_active_plan,
     start_new_trip,
+    store_workbook,
     sync_recent_choice,
     update_plan_text,
 )
@@ -117,3 +121,52 @@ def test_update_plan_text_marks_refined():
     assert updated.refined is True
     assert updated.critique is None
     assert updated.trace_id is None
+
+
+def test_workbook_cache_round_trip():
+    state = {}
+    init_session_state(state)
+    saved = record(1)
+    store_workbook(saved, b"xlsx-bytes", state)
+    assert get_workbook(saved, state) == b"xlsx-bytes"
+
+
+def test_workbook_cache_invalidates_when_plan_text_changes():
+    state = {}
+    init_session_state(state)
+    saved = record(1)
+    store_workbook(saved, b"old-bytes", state)
+    saved.plan = "Plan revised"
+    assert get_workbook(saved, state) is None
+
+
+def test_update_plan_text_clears_cached_workbook():
+    state = {}
+    init_session_state(state)
+    saved = record(1)
+    add_plan(saved, state)
+    store_workbook(saved, b"old-bytes", state)
+    update_plan_text("id-1", "# Revised", state)
+    assert state[WORKBOOKS] == {}
+
+
+def test_clear_history_clears_workbook_cache():
+    state = {}
+    init_session_state(state)
+    saved = record(1)
+    add_plan(saved, state)
+    store_workbook(saved, b"old-bytes", state)
+    clear_history(state)
+    assert state[WORKBOOKS] == {}
+
+
+def test_clear_workbook_removes_only_that_plan():
+    state = {}
+    init_session_state(state)
+    first = record(1)
+    second = record(2)
+    store_workbook(first, b"first-bytes", state)
+    store_workbook(second, b"second-bytes", state)
+    clear_workbook(first.id, state)
+    assert first.id not in state[WORKBOOKS]
+    assert second.id in state[WORKBOOKS]

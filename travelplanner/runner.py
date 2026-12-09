@@ -11,10 +11,10 @@ from langfuse import propagate_attributes
 from opentelemetry import trace
 from pydantic import BaseModel
 
-from .agents import build_refiner
+from .agents import build_refiner, build_workbook_structurer
 from .config import load_environment
-from .prompts import refine_prompt
-from .schemas import FinalPlan
+from .prompts import refine_prompt, workbook_prompt
+from .schemas import FinalPlan, WorkbookPlan
 from .workflow import build_workflow
 
 logger = logging.getLogger(__name__)
@@ -61,6 +61,10 @@ class PlannerError(RuntimeError):
 
 class RefinementError(RuntimeError):
     """Raised when the refinement agent cannot return a revised plan."""
+
+
+class WorkbookBuildError(RuntimeError):
+    """Raised when the workbook structurer cannot return usable data."""
 
 
 def _safe_error_message(exc: Exception) -> str:
@@ -211,8 +215,62 @@ def execute_refinement(agent: Any, brief: str, plan: str, feedback: str) -> str:
     return revised
 
 
+def _coerce_workbook_plan(content: Any) -> WorkbookPlan:
+    if isinstance(content, WorkbookPlan):
+        return content
+    if isinstance(content, BaseModel):
+        return WorkbookPlan.model_validate(content.model_dump())
+    if isinstance(content, dict):
+        return WorkbookPlan.model_validate(content)
+    if isinstance(content, str):
+        try:
+            return WorkbookPlan.model_validate_json(content)
+        except Exception as exc:  # noqa: BLE001 - malformed structured output
+            raise WorkbookBuildError(
+                "The workbook data could not be read. Try again."
+            ) from exc
+    raise WorkbookBuildError("The workbook builder returned no data. Try again.")
+
+
+def _has_workbook_content(data: WorkbookPlan) -> bool:
+    return bool(
+        data.overview.destination.strip()
+        or data.activities
+        or data.budget
+        or data.bookings
+        or data.stays
+        or data.transport
+        or data.checklist
+    )
+
+
+def execute_workbook_build(agent: Any, brief: str, plan: str) -> WorkbookPlan:
+    """Extract structured workbook data from an approved plan."""
+    try:
+        response = agent.run(workbook_prompt(brief, plan))
+    except Exception as exc:  # noqa: BLE001 - surface a user-safe domain error
+        logger.exception("Workbook extraction failed")
+        raise WorkbookBuildError(_safe_error_message(exc)) from exc
+
+    data = _coerce_workbook_plan(getattr(response, "content", None))
+    if not _has_workbook_content(data):
+        raise WorkbookBuildError(
+            "The plan did not contain enough detail to build a workbook."
+        )
+    return data
+
+
 @contextmanager
-def _trace_span(client: Any, brief: str, effort: str, session_id: str):
+def _trace_span(
+    client: Any,
+    brief: str,
+    effort: str,
+    session_id: str,
+    *,
+    name: str = "Travel planning",
+    tags: list[str] | None = None,
+    metadata: dict[str, str] | None = None,
+):
     if client is None:
         yield
         return
@@ -222,15 +280,16 @@ def _trace_span(client: Any, brief: str, effort: str, session_id: str):
     with ExitStack() as stack:
         try:
             stack.enter_context(
-                client.start_as_current_observation(name="Travel planning", as_type="span")
+                client.start_as_current_observation(name=name, as_type="span")
             )
             stack.enter_context(
                 propagate_attributes(
                     trace_name=f"Travel plan - {title}",
                     session_id=session_id,
                     user_id="local-traveler",
-                    tags=["travel-planner", effort.lower(), "manager-review"],
-                    metadata={"effort": effort, "workflow": "parallel-research-loop"},
+                    tags=tags or ["travel-planner", effort.lower(), "manager-review"],
+                    metadata=metadata
+                    or {"effort": effort, "workflow": "parallel-research-loop"},
                 )
             )
         except Exception:  # noqa: BLE001 - tracing must never block planning
@@ -304,5 +363,35 @@ def run_refinement(
     except Exception as exc:  # noqa: BLE001 - do not echo provider details in the UI
         logger.exception("Refinement failed")
         raise RefinementError(_safe_error_message(exc)) from exc
+    finally:
+        _flush(client)
+
+
+def run_workbook_build(
+    plan: str,
+    brief: str,
+    effort: str,
+    session_id: str,
+) -> WorkbookPlan:
+    """Build structured workbook data from a plan with optional tracing."""
+    load_environment()
+    agent = build_workbook_structurer(effort)
+    client = _get_langfuse()
+    try:
+        with _trace_span(
+            client,
+            f"Workbook: {brief}",
+            effort,
+            session_id,
+            name="Workbook export",
+            tags=["travel-planner", effort.lower(), "excel-export"],
+            metadata={"effort": effort, "workflow": "excel-workbook"},
+        ):
+            return execute_workbook_build(agent, brief, plan)
+    except WorkbookBuildError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - do not echo provider details in the UI
+        logger.exception("Workbook build failed")
+        raise WorkbookBuildError(_safe_error_message(exc)) from exc
     finally:
         _flush(client)

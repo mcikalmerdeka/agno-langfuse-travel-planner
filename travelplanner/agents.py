@@ -16,8 +16,15 @@ from .prompts import (
     PLANNER_INSTRUCTIONS,
     REFINER_INSTRUCTIONS,
     STAYS_INSTRUCTIONS,
+    WORKBOOK_STRUCTURER_INSTRUCTIONS,
 )
-from .schemas import AccommodationOptions, ActivitiesInfo, CritiqueResult, DestinationInfo
+from .schemas import (
+    AccommodationOptions,
+    ActivitiesInfo,
+    CritiqueResult,
+    DestinationInfo,
+    WorkbookPlan,
+)
 
 
 @dataclass(frozen=True)
@@ -99,4 +106,16 @@ def build_refiner(effort: str) -> Agent:
         instructions=REFINER_INSTRUCTIONS,
         model=build_model(effort),
         markdown=True,
+    )
+
+
+def build_workbook_structurer(effort: str) -> Agent:
+    """Build the agent that turns a plan into structured workbook data."""
+    return Agent(
+        name="Workbook Structurer",
+        role="Analyst who turns a travel plan into structured workbook data",
+        instructions=WORKBOOK_STRUCTURER_INSTRUCTIONS,
+        model=build_model(effort),
+        output_schema=WorkbookPlan,
+        markdown=False,
     )

@@ -3,12 +3,14 @@ from travelplanner.agents import (
     build_planner,
     build_refiner,
     build_research_agents,
+    build_workbook_structurer,
 )
 from travelplanner.schemas import (
     AccommodationOptions,
     ActivitiesInfo,
     CritiqueResult,
     DestinationInfo,
+    WorkbookPlan,
 )
 
 
@@ -30,3 +32,11 @@ def test_critic_uses_critique_schema():
 def test_planner_and_refiner_have_no_output_schema():
     assert build_planner("Low").output_schema is None
     assert build_refiner("Low").output_schema is None
+
+
+def test_workbook_structurer_uses_schema_without_tools():
+    structurer = build_workbook_structurer("Low")
+    assert structurer.output_schema is WorkbookPlan
+    assert structurer.model.reasoning_effort == "low"
+    assert not structurer.tools
+    assert structurer.markdown is False

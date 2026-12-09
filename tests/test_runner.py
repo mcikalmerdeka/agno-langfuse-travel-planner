@@ -6,14 +6,17 @@ from travelplanner import runner
 from travelplanner.runner import (
     PlanRunResult,
     RefinementError,
+    WorkbookBuildError,
     WorkflowExecutionError,
     _safe_error_message,
     execute_refinement,
+    execute_workbook_build,
     execute_workflow,
     progress_from_event,
+    run_workbook_build,
     run_workflow,
 )
-from travelplanner.schemas import FinalPlan
+from travelplanner.schemas import FinalPlan, WorkbookOverview, WorkbookPlan
 
 
 class FakeWorkflow:
@@ -106,3 +109,43 @@ def test_run_workflow_without_tracing_returns_no_trace(monkeypatch):
     result = run_workflow("Kyoto", "Low", "session-1")
     assert result.plan == "# Plan"
     assert result.trace_id is None
+
+
+def test_execute_workbook_build_returns_structured_plan():
+    expected = WorkbookPlan(overview=WorkbookOverview(destination="Kyoto"))
+    agent = SimpleNamespace(run=lambda prompt: SimpleNamespace(content=expected))
+    assert execute_workbook_build(agent, "Kyoto", "# Plan") == expected
+
+
+def test_execute_workbook_build_parses_dict_content():
+    agent = SimpleNamespace(
+        run=lambda prompt: SimpleNamespace(content={"overview": {"destination": "Kyoto"}})
+    )
+    result = execute_workbook_build(agent, "Kyoto", "# Plan")
+    assert result.overview.destination == "Kyoto"
+
+
+def test_execute_workbook_build_wraps_provider_errors():
+    def fail(prompt):
+        raise RuntimeError("provider down")
+
+    agent = SimpleNamespace(run=fail)
+    with pytest.raises(WorkbookBuildError) as exc_info:
+        execute_workbook_build(agent, "Kyoto", "# Plan")
+    assert "provider down" not in str(exc_info.value)
+
+
+def test_execute_workbook_build_rejects_empty_payload():
+    agent = SimpleNamespace(run=lambda prompt: SimpleNamespace(content=WorkbookPlan()))
+    with pytest.raises(WorkbookBuildError, match="enough detail"):
+        execute_workbook_build(agent, "Kyoto", "# Plan")
+
+
+def test_run_workbook_build_without_tracing(monkeypatch):
+    expected = WorkbookPlan(overview=WorkbookOverview(destination="Kyoto"))
+    agent = SimpleNamespace(run=lambda prompt: SimpleNamespace(content=expected))
+    monkeypatch.setattr(runner, "load_environment", lambda: None)
+    monkeypatch.setattr(runner, "build_workbook_structurer", lambda effort: agent)
+    monkeypatch.setattr(runner, "_get_langfuse", lambda: None)
+    result = run_workbook_build("# Plan", "Kyoto", "Low", "session-1")
+    assert result.overview.destination == "Kyoto"
