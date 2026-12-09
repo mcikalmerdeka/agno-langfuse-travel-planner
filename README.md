@@ -167,10 +167,10 @@ uv run ruff check .
 The test suite covers model/effort validation, prompt contents, workflow state and
 approval parsing, retry-safe draft counting, empty-draft rejection, partial research,
 session history, tracing fallbacks, user-safe provider errors, UI formatting, PDF export
-headings, bullet and table layout, Unicode text, page numbering, and long-URL wrapping, a
-real Agno `Workflow` integration test with fake agents, and Streamlit `AppTest` checks for
-missing keys, failed-run retry, the idle view, the plan view (including both download
-buttons), and refine failure.
+headings, bullet and table layout, Unicode text, page numbering, long-URL wrapping,
+per-plan PDF caching, log-noise filtering, a real Agno `Workflow` integration test with
+fake agents, and Streamlit `AppTest` checks for missing keys, failed-run retry, the idle
+view, the plan view (including both download buttons), and refine failure.
 
 ## Troubleshooting
 
@@ -197,6 +197,14 @@ app. The planner blocks before making a provider call.
 
 The app works without tracing. Add `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, or
 unset `TRAVELPLANNER_DISABLE_TRACING`.
+
+### “Received no response from server” / “Code: 1ST” on Community Cloud
+
+This is Streamlit Cloud's own control-plane error: `1ST` means a Cloud API request
+received no response. The planner itself is usually fine — check the Langfuse trace to
+confirm the run completed. Reboot the app from **Manage app** → **Reboot**. If the error
+returns, check [streamlitstatus.com](https://streamlitstatus.com) and report it to
+Streamlit support.
 
 ### The plan is taking a while
 

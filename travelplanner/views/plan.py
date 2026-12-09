@@ -35,12 +35,18 @@ def _refine(record: session.PlanRecord, feedback: str) -> None:
     st.rerun()
 
 
+@st.cache_data(show_spinner=False, max_entries=10)
+def _plan_pdf(markdown: str) -> bytes:
+    """Render the export sheet once per plan; reruns reuse the cached bytes."""
+    return export.markdown_to_pdf(markdown)
+
+
 def _render_downloads(record: session.PlanRecord) -> None:
     """Offer the same export sheet as Markdown and PDF."""
     plan_markdown = ui.plan_download_markdown(record)
     pdf_error = ""
     try:
-        plan_pdf: bytes | None = export.markdown_to_pdf(plan_markdown)
+        plan_pdf: bytes | None = _plan_pdf(plan_markdown)
     except Exception as exc:  # noqa: BLE001 - the plan must stay usable without PDF
         logger.exception("Could not render the plan PDF")
         plan_pdf = None

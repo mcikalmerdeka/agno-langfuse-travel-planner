@@ -8,6 +8,17 @@ from .config import LOGS_DIR
 
 _CONFIGURED = False
 _FORMAT = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
+_NOISY_LOGGERS = ("fontTools",)
+
+
+def quiet_noisy_loggers() -> None:
+    """Keep third-party chatter out of INFO logs.
+
+    fpdf2 subsets fonts through fontTools, which logs every table operation at
+    INFO. That floods Cloud logs and hides application errors.
+    """
+    for name in _NOISY_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def setup_logging() -> None:
@@ -35,3 +46,5 @@ def setup_logging() -> None:
     except OSError:
         # A read-only deployment should still log to the console.
         pass
+
+    quiet_noisy_loggers()

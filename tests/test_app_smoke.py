@@ -88,11 +88,13 @@ def test_plan_page_renders():
 def test_pdf_failure_keeps_markdown_download(monkeypatch):
     from travelplanner import export
     from travelplanner.session import ACTIVE_PLAN_ID, PLANS, PlanRecord
+    from travelplanner.views import plan
 
+    plan._plan_pdf.clear()
     record = PlanRecord(
         id="plan-pdf-fail",
         brief="A quiet spring trip to Kyoto",
-        plan="# Kyoto Plan\n\nDay 1: temples",
+        plan="# Kyoto Plan\n\nDay 1: PDF failure path",
         effort="Low",
         approved=True,
         iterations=1,
